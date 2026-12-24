@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.14
+
+- fix: **解析产物表格内容丢失**——MinerU 某些输出里 `content_list_v2.json` 的 `content.html` 为空，但旧 `content_list.json`、`middle.json` 或原始 Markdown 仍保留同一张表。新增 `table_recovery`，按“主 content list → 旧 `table_body` → `middle.para_blocks` → 原始 Markdown → `middle.preproc_blocks`”回退恢复（`preproc` 缩小待填集合后再试一次 Markdown），只填空/无可用单元格的主源，不覆盖已有可用 HTML；节点与 API 透出 `table_html_source`、`table_html_recovered`，旧版仅走 `content_list.json` 时主源正确标为 `content_list_v1`
+- fix: **表格纯文本不再只有表题和脚注**——Solo `extract_plain_text` 与 PoPo 合并表重算纳入真实表体，按逻辑单元格输出可检索文本且 `rowspan`/`colspan` 不重复；跨页合并会清除旧 `table_semantics`/`table_cells` 及降级标记，交给合并后的 enrich 统一重建，避免残留首表或续表坐标
+- fix: **无可靠坐标的表格不丢内容，改为显式降级**——`bbox` 缺失、有限性异常、倒置或估算不到单元格时，仍输出完整行/列/跨行跨列/文字并把每格 `bbox` 设为 `null`，同时标记 `table_cells_source="unpositioned"`、`table_cells_confidence="low"`、`table_cells_layout_status="unusable"`，明确不可用于还原版式；拥有可靠 `bbox` 时仍走原 `estimated` 路径，重新丰富会清除过期降级标记。图谱编辑失效与重建适配同步清理/携带上述字段，新增多源恢复、歧义拒绝和完整管线回归测试 27 项（本包测试 102 passed / 6 skipped）
+
 ## 0.1.13
 
 - fix: **inbox 源文件副本随文档/整库删除回收（无界增长修复）**——单文档入库把源文件复制到 `<数据根>/knowledge/inbox/`（DredgeAI knowledge-gateway 既有做法，节点 `file_path` 指向该副本），此前 `delete_node` 与整库删除都不清理，实测一天测试积 10 份。新增 `docs_core.inbox_cleanup`：删除收尾按「其余节点（含软删，可恢复）无同路径 `file_path`」且「文件 `st_nlink == 1`（无硬链接别名）」判定无主后回收；只动 inbox 目录内文件，引用信息读不到一律不删，异常只告警、不影响删除结果
