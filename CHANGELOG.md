@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.15
+
+- feat: **规范表格单元格坐标定位**——保留 MinerU 规范表的 HTML、行列和文字，只补每格 `bbox`（页面归一化 `[x0,y0,x1,y1]`）。有文本层的 PDF 表用 PyMuPDF 的真实物理单元格框，并以规范格文字与物理格的对应证据生成坐标，不按字符比例估算；节点透出 `table_cells_source=pdf|ocr`，每格带定位来源与置信度，历史产物需重新解析或重跑结构阶段
+- feat: **无文本层表的可选 OCR 坐标证据**——设置 `DOCS_TABLE_OCR_ENABLED=1` 后可用本地 PaddleOCR `/layout-parsing` 服务，仅为 OCR 行框/行证据能唯一、完整对应的规范格写坐标；跨格合并的长行或歧义格保持 `bbox=null`，仍保留规范文字但不可作为已定位格
+- chore: 新增定位回归、接口与真实样张验证（`pytest tests/test_table_cell_locator.py -q` 25 passed；与前端 `@angineer/docs-ui@0.3.6` 配套使用）
+
 ## 0.1.14
 
 - fix: **解析产物表格内容丢失**——MinerU 某些输出里 `content_list_v2.json` 的 `content.html` 为空，但旧 `content_list.json`、`middle.json` 或原始 Markdown 仍保留同一张表。新增 `table_recovery`，按“主 content list → 旧 `table_body` → `middle.para_blocks` → 原始 Markdown → `middle.preproc_blocks`”回退恢复（`preproc` 缩小待填集合后再试一次 Markdown），只填空/无可用单元格的主源，不覆盖已有可用 HTML；节点与 API 透出 `table_html_source`、`table_html_recovered`，旧版仅走 `content_list.json` 时主源正确标为 `content_list_v1`
