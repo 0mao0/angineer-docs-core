@@ -94,7 +94,7 @@ orch.retry_parse_task(doc_id)            # 失败重跑
 
 - 有文本层的 PDF 表：用 PyMuPDF 读取真实物理单元格框，把规范格按证据文字映射到物理格；不按字符比例估框。MinerU 把后续物理页并进同一个跨页规范节点时，会只对尚未对上的规范行后缀继续读取后面的真实文本页；续接格带自己的 `page_idx`，不会把后页坐标写成本页坐标。
 - 无文本层的矢量/图片表：默认启用，要求配置的本地 PaddleOCR `/layout-parsing` 兼容服务在 `DOCS_TABLE_OCR_URL`（默认 `http://127.0.0.1:8302`）可用；无 OCR 服务或需排障时可显式设 `DOCS_TABLE_OCR_ENABLED=0` 降级。仅使用完整文字证据能唯一归属到该格的真实 OCR 行框，不按字符数量切分行框。服务超时由 `DOCS_TABLE_OCR_TIMEOUT` 控制（默认 600 秒）。
-- 转曲矢量页：先把页面实际渲染出的规则线做栅格形态学恢复，取被横竖线围住的闭合区域作为真实物理格（`position_method=vector_cell`）；以整行 OCR 文字证据做保持阅读顺序的单调对齐，并支持同一长表续接到后续物理页。双侧并排子表、纵跨多行的表头等形状不一致时，只接受能由完整 OCR 锚点唯一确定的分区或 `colspan` 分组；OCR 完整行已证明的格会吸附到包含它的真实闭合格。若检测漏掉内部竖线导致同一矩形同时命中多个独立 OCR 锚点，该矩形弃用，锚点保留为各自真实的 OCR 行盒，绝不把同一个框复制给多格。
+- 转曲矢量页：先把页面实际渲染出的规则线做栅格形态学恢复，取被横竖线围住的闭合区域作为真实物理格（`position_method=vector_cell`）；以整行 OCR 文字证据做保持阅读顺序的单调对齐，并支持同一长表续接到后续物理页。双侧并排子表、纵跨多行的表头等形状不一致时，只接受能由完整 OCR 锚点唯一确定的分区或 `colspan` 分组；OCR 完整行已证明的格会吸附到包含它的真实闭合格。若检测漏掉内部竖线导致同一矩形同时命中多个独立 OCR 锚点，该矩形弃用，锚点保留为各自真实的 OCR 行盒，绝不把同一个框复制给多格。纵跨 `rowspan` 的标签/值后仍有多余物理闭合格时，只有同一规范行的尾部确有规范空单元格，才把这些余框解释为结构空白；没有空规范格可解释时整组仍放弃，不按字数或任意切片补齐。
 - 节点级 `table_cells_source` 标记坐标来源：`pdf`（PyMuPDF）、`vector`（矢量闭合格）或 `ocr`（PaddleOCR）；部分定位时 `table_cells_layout_status=partial`。每个 `table_cells` 条目都有 `position_status`（`positioned`/`unpositioned`）和 `position_status_reason`；未定位格 `bbox=null`，文字照常保留，不参与前端点击高亮。历史解析产物需重新解析（或重跑结构阶段）才会得到新坐标。
 - 当 MinerU 把同一物理页串成多组重复逻辑行时，单调行对齐会把物理行优先配到最先出现的规范行，节点用 `table_cells_physical_row_limit` 与 `table_cells_visible_logical_count` 标出对齐前缀；超出该前缀的重复逻辑行不会拿到本页坐标。
 

@@ -697,6 +697,37 @@ def test_vector_unused_band_requires_exact_tokens_and_colspan(monkeypatch) -> No
     assert rejected == {}
 
 
+def test_vector_unused_band_allows_structural_empty_box_after_rowspan(monkeypatch) -> None:
+    """rowspan 的标签/值后仍有规范空单元格，剩余闭合格不是第三个非空格。"""
+    rects = [
+        [0.10, 0.70, 0.21, 0.75],
+        [0.21, 0.70, 0.30, 0.75],
+        [0.30, 0.70, 0.50, 0.75],
+    ]
+    monkeypatch.setattr(locator, "_vector_rule_rects", lambda page: rects)
+    monkeypatch.setattr(locator, "_align_vector_rows", lambda rows, bands: ({}, 0))
+    label = _cell("Tender Fee Exemption Allowed", 0)
+    value = _cell("Yes", 1)
+    for cell in (label, value):
+        cell["rowspan"] = 2
+    empty = _cell("", 2)
+    empty["rowspan"] = 2
+    empty["colspan"] = 2
+    grid = {"cells": [label, value, empty]}
+    lines = [
+        _line("Tender Fee Exemption Allowed", [0.11, 0.71, 0.20, 0.735]),
+        _line("Yes", [0.22, 0.71, 0.25, 0.725]),
+    ]
+
+    result, _ = locator._locate_vector_outline_table({}, grid, object(), lines)
+
+    assert set(result) == {(0, 0), (0, 1)}
+    assert result[(0, 0)]["bbox"] == rects[0]
+    assert result[(0, 1)]["bbox"] == rects[1]
+    # 空白规范格只解释真实结构，不生成伪造的定位结果。
+    assert (0, 2) not in result
+
+
 def test_vector_cross_page_ocr_suffix_only_accepts_real_top_lines(monkeypatch, tmp_path) -> None:
     """矢量长表仅剩表尾在下一页顶部时，用完整真实 OCR 行续接并保留页码。"""
     class FakeDocument:
@@ -769,3 +800,67 @@ def test_vector_cross_page_ocr_suffix_only_accepts_real_top_lines(monkeypatch, t
     assert all(cell["position_method"] in {"ocr_line", "ocr_row"} for cell in cells[4:])
     assert stats["positioned_nonempty_cells"] == 8
     assert stats["ocr_pages"] == 2
+
+
+def test_trim_ocr_hit_against_positioned_vector_cell_to_shared_border() -> None:
+    """OCR 行框轻微越过真实矢量整格边界时，只保留边界外的部分。"""
+    located = {
+        (0, 0): {
+            "bbox": [0.062092, 0.706124, 0.237745, 0.732639],
+            "method": "vector_cell",
+        },
+        (0, 1): {
+            "bbox": [0.236111, 0.706439, 0.413399, 0.731061],
+            "method": "ocr_line",
+        },
+    }
+
+    locator._trim_ocr_hits_from_positioned_vector_cells(located, 30)
+
+    assert located[(0, 1)]["bbox"] == [0.237745, 0.706439, 0.413399, 0.731061]
+    assert located[(0, 1)]["method"] == "ocr_line"
+    assert located[(0, 0)]["bbox"] == [0.062092, 0.706124, 0.237745, 0.732639]
+
+
+def test_trim_ocr_hit_conflict_prefers_gap_over_overlapping_guess() -> None:
+    """OCR 与矢量整格实质冲突（剩余不足90%或切成多片）时放弃该 OCR 定位。"""
+    located = {
+        (0, 0): {
+            "bbox": [0.08, 0.10, 0.25, 0.15],
+            "method": "vector_cell",
+        },
+        (0, 1): {
+            "bbox": [0.10, 0.10, 0.30, 0.15],
+            "method": "ocr_line",
+        },
+        (0, 2): {
+            "bbox": [0.09, 0.09, 0.25, 0.15],
+            "method": "ocr_row",
+        },
+    }
+
+    locator._trim_ocr_hits_from_positioned_vector_cells(located, 30)
+
+    assert (0, 1) not in located
+    assert (0, 2) not in located
+    assert (0, 0) in located
+
+
+def test_trim_ocr_overlap_is_limited_to_the_same_page() -> None:
+    """跨页 continuation 的 OCR 框不能按归一化坐标误裁剪别页矢量格。"""
+    located = {
+        (0, 0): {
+            "bbox": [0.10, 0.10, 0.30, 0.15],
+            "method": "vector_cell",
+            "page_idx": 30,
+        },
+        (1, 0): {
+            "bbox": [0.11, 0.11, 0.29, 0.14],
+            "method": "ocr_line",
+            "page_idx": 31,
+        },
+    }
+
+    locator._trim_ocr_hits_from_positioned_vector_cells(located, 30)
+
+    assert located[(1, 0)]["bbox"] == [0.11, 0.11, 0.29, 0.14]

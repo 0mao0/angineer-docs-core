@@ -90,6 +90,77 @@ def _is_box(value: Any) -> bool:
     )
 
 
+def _subtract_box(
+    outer: Sequence[float], cut: Sequence[float]
+) -> List[List[float]]:
+    """返回普通矩形 ``outer`` 去掉与其有正面积交集的 ``cut`` 后的矩形片。"""
+    x0, y0, x1, y1 = (float(value) for value in outer[:4])
+    cx0, cy0, cx1, cy1 = (
+        max(x0, float(cut[0])),
+        max(y0, float(cut[1])),
+        min(x1, float(cut[2])),
+        min(y1, float(cut[3])),
+    )
+    if cx1 <= cx0 or cy1 <= cy0:
+        return [[x0, y0, x1, y1]]
+    pieces: List[List[float]] = []
+    if x0 < cx0:
+        pieces.append([x0, y0, cx0, y1])
+    if cx1 < x1:
+        pieces.append([cx1, y0, x1, y1])
+    if y0 < cy0:
+        pieces.append([cx0, y0, cx1, cy0])
+    if cy1 < y1:
+        pieces.append([cx0, cy1, cx1, y1])
+    return pieces
+
+
+def _trim_ocr_hits_from_positioned_vector_cells(
+    located: Dict[Tuple[int, int], Dict[str, Any]], default_page: int
+) -> None:
+    """剪掉低优先级 OCR 行盒与已定位的真实矢量整格之间的边界交叠。
+
+    OCR 行框可能因为抗锯齿/坐标舍入越过旁边的真实表格线。矢量整格是更高
+    优先级的物理几何，因此只允许把 OCR 框裁到相邻矢量格之外；若裁剪后不
+    再是单个矩形或保留面积不足原行框的 90%，说明证据有实质冲突，宁可放弃
+    该 OCR 定位，也不保留一个重叠或猜测的框。
+    """
+    by_page: Dict[int, Dict[Tuple[int, int], Dict[str, Any]]] = {}
+    for key, hit in located.items():
+        if not _is_box(hit.get("bbox")):
+            continue
+        by_page.setdefault(int(hit.get("page_idx", default_page)), {})[key] = hit
+    for hits in by_page.values():
+        vector_boxes = [
+            hit["bbox"] for hit in hits.values() if hit.get("method") == "vector_cell"
+        ]
+        if not vector_boxes:
+            continue
+        for key, hit in list(hits.items()):
+            if hit.get("method") not in ("ocr_line", "ocr_row"):
+                continue
+            original = [float(value) for value in hit["bbox"][:4]]
+            original_area = (original[2] - original[0]) * (original[3] - original[1])
+            pieces: List[List[float]] = [original]
+            for vector_box in vector_boxes:
+                pieces = [
+                    part
+                    for piece in pieces
+                    for part in _subtract_box(piece, vector_box)
+                ]
+                if not pieces:
+                    break
+            if len(pieces) != 1:
+                located.pop(key)
+                continue
+            trimmed = pieces[0]
+            area = (trimmed[2] - trimmed[0]) * (trimmed[3] - trimmed[1])
+            if original_area <= 0 or area / original_area < 0.9:
+                located.pop(key)
+                continue
+            hit["bbox"] = [round(float(value), 6) for value in trimmed]
+
+
 # ---------------------------------------------------------------------------
 # 有文本层：PyMuPDF 真实表格线 / 单元格几何
 # ---------------------------------------------------------------------------
@@ -1292,8 +1363,24 @@ def _locate_vector_outline_table(
         for row_number, pending in pending_cells.items():
             if not pending:
                 continue
-            if sum(max(1, int(cell.get("colspan") or 1)) for cell in pending) != len(band["boxes"]):
+            pending_span = sum(max(1, int(cell.get("colspan") or 1)) for cell in pending)
+            if pending_span > len(band["boxes"]):
                 continue
+            if pending_span < len(band["boxes"]):
+                # 空白规范格也要占线框，但不要求定位。例如 rowspan 后的
+                # “Yes” 右侧还有空格：待定位的非空标签/值之后必须确有
+                # 规范空单元格，才能把剩余的闭合格解释为结构空白。
+                last_pending_col = max(
+                    int(cell["col"]) + max(1, int(cell.get("colspan") or 1))
+                    for cell in pending
+                )
+                trailing_empty = any(
+                    not str(cell.get("text") or "").strip()
+                    and int(cell["col"]) >= last_pending_col
+                    for cell in cells_by_row[row_number]
+                )
+                if not trailing_empty:
+                    continue
             if Counter(
                 token for cell in pending for token in _tokens(cell.get("text"))
             ) == band_tokens:
@@ -1308,7 +1395,7 @@ def _locate_vector_outline_table(
             part = band["boxes"][cursor:cursor + span]
             cursor += span
             allocations.append((cell, _union(part) if span > 1 else part[0]))
-        if cursor != len(band["boxes"]):
+        if cursor > len(band["boxes"]):
             continue
         for cell, box in allocations:
             located[(int(cell["row"]), int(cell["col"]))] = {
@@ -1582,6 +1669,7 @@ def locate_graph_nodes_table_cells(
                 except Exception as exc:
                     stats["ocr_error"] = str(exc)
                     logger.warning("表格单元格OCR定位失败 page=%s: %s", page_index, exc)
+            _trim_ocr_hits_from_positioned_vector_cells(located, page_index)
             output_cells: List[Dict[str, Any]] = []
             for canonical in sorted(grid["cells"], key=lambda c: (int(c["row"]), int(c["col"]))):
                 row, col = int(canonical["row"]), int(canonical["col"])
