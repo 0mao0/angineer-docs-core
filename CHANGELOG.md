@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0
+
+- feat: **转曲矢量表的真实单元格定位**——对规则线闭合的矢量表，从页面规则线的填充区域恢复真实闭合格，按整行 OCR 文本证据做保持阅读顺序的单调对齐；`position_method=vector_cell`，新增 `table_cells_source=vector`。无法确认的格继续尝试严格 OCR 证据或显式保持未定位，不按字符比例估算、不伪造坐标
+- feat: **部分定位与未定位状态显式化**——支持 `table_cells_layout_status=partial`，每格输出 `position_status` / `position_status_reason`；节点新增未定位数量与原因汇总，并标记物理行对齐前缀（`table_cells_physical_row_limit`、`table_cells_visible_logical_count`），避免把 MinerU 重复串行的逻辑行误配到本页真实格
+- fix: **重复日期/文本的矢量表行错配**——以整行文本对齐替代旧的逐格全局贪心匹配；真实转曲样张第 16 页定位由 101 提升至 110 格、第 31 页由 100 提升至 102 格（其余页仍保留原严格定位结果）
+- chore: 新增 `opencv-python-headless>=4.8` 运行依赖（惰性导入，仅矢量定位路径使用）；扩充对齐算法、形状异常、重复行与真实样张回归测试。配套前端 `@angineer/docs-ui@0.3.8`，历史解析产物需重跑结构阶段或重新解析后生效
+
 ## 0.1.15
 
 - feat: **规范表格单元格坐标定位**——保留 MinerU 规范表的 HTML、行列和文字，只补每格 `bbox`（页面归一化 `[x0,y0,x1,y1]`）。有文本层的 PDF 表用 PyMuPDF 的真实物理单元格框，并以规范格文字与物理格的对应证据生成坐标，不按字符比例估算；节点透出 `table_cells_source=pdf|ocr`，每格带定位来源与置信度，历史产物需重新解析或重跑结构阶段
